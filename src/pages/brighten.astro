@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ToolHeader from '../components/ToolHeader.astro';
+import BrightenVideoTool from '../components/tools/BrightenVideoTool.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import Faq from '../components/Faq.astro';
+import RelatedTools from '../components/RelatedTools.astro';
+import AdSlot from '../components/AdSlot.astro';
+import { SITE_NAME, SITE_URL } from '../lib/constants';
+
+const title = 'Brighten a video - free, in your browser, nothing uploads · ' + SITE_NAME;
+const description = 'Brighten dark MP4 / MOV videos without uploading them. Preview the lift, choose an output size down to 280p, and download a fresh MP4. No sign-up, no watermark.';
+
+const steps = [
+  { title: 'Drop the video', body: 'Pick an MP4 or MOV. The file stays on your device and is read by this tab only.' },
+  { title: 'Lift the exposure', body: 'Use a preset or the brightness slider, then choose the output size. The preview updates instantly, then the worker applies the same setting frame by frame.' },
+  { title: 'Download the MP4', body: 'The browser re-encodes the brightened frames and preserves AAC audio when possible. Close the tab and the working files disappear.' },
+];
+
+const faq = [
+  { q: 'Does this upload my video?', a: 'No. The edit runs entirely in your browser. The page is static, there is no upload endpoint for your file, and the output is generated locally in a Web Worker.' },
+  { q: 'Why does brightening take longer than previewing?', a: 'The preview is just a display filter on the video element. The download has to apply that brightness to every decoded frame, encode those frames into H.264, and mux them back into an MP4.' },
+  { q: 'Will the audio stay?', a: 'AAC audio is passed through unchanged when the source container exposes it cleanly. Non-AAC audio may be dropped in this first version, matching the compressor pipeline.' },
+  { q: 'Which files work?', a: 'Today: MP4 / MOV / M4V containers with H.264 or browser-decodable HEVC video. The output is always MP4 with H.264 video.' },
+  { q: 'Can I make a very dark clip look perfect?', a: 'Brightness helps recover a clip that is simply too dim. It cannot recreate detail that was crushed to black or blown out by the camera, but it is useful for dim rooms, underexposed webcam clips, and phone videos shot at night.' },
+];
+
+const sd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: `${SITE_NAME} Video Brightener`,
+    url: `${SITE_URL}/brighten`,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any (browser-based)',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description,
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') },
+    })),
+  },
+];
+---
+<BaseLayout title={title} description={description} path="/brighten" structuredData={sd}>
+  <ToolHeader
+    kicker="Tool · 02"
+    title="Brighten video"
+    tagline="Lift a dark clip without uploading a byte."
+    description="Drop an MP4 or MOV, choose how much brighter it should be, optionally shrink it to 720p, 480p or 280p, and download a new MP4. The decode, edit, encode, and mux all happen in this tab."
+    accent="amber"
+  >
+    <svg slot="icon" viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+  </ToolHeader>
+
+  <BrightenVideoTool />
+
+  <AdSlot position="brighten-under-tool" size="970x250" />
+  <HowItWorks steps={steps} heading="How brightening happens" />
+  <Faq items={faq} heading="Brighten · FAQ" />
+  <AdSlot position="brighten-faq-bottom" size="728x90" />
+  <RelatedTools current="brighten" />
+</BaseLayout>

@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ToolHeader from '../components/ToolHeader.astro';
+import ResizeVideoTool from '../components/tools/ResizeVideoTool.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import Faq from '../components/Faq.astro';
+import RelatedTools from '../components/RelatedTools.astro';
+import AdSlot from '../components/AdSlot.astro';
+import { SITE_NAME, SITE_URL } from '../lib/constants';
+
+const title = 'Resize a video - 1080p, 720p, 480p or 280p, nothing uploads · ' + SITE_NAME;
+const description = 'Resize MP4 / MOV videos to 1080p, 720p, 480p or tiny 280p without uploading them. Runs locally in your browser with WebCodecs.';
+
+const steps = [
+  { title: 'Drop the video', body: 'Pick an MP4 or MOV. The file stays on your device and is read by this tab only.' },
+  { title: 'Choose the size', body: 'Pick 1080p, 720p, 480p or 280p. The tool preserves aspect ratio and never upscales smaller footage.' },
+  { title: 'Download the MP4', body: 'The browser scales and re-encodes the clip locally, then gives you a fresh MP4.' },
+];
+
+const faq = [
+  { q: 'Is resize different from compress?', a: 'Yes. Compress changes bitrate. Resize changes pixel dimensions, like 1080p to 720p or 480p. Smaller dimensions often make a much smaller file because every frame has fewer pixels.' },
+  { q: 'What does 280p mean here?', a: 'It is the tiny option. We target the short edge, preserve the aspect ratio, and avoid upscaling. For normal landscape footage that means a very small sharing-sized export.' },
+  { q: 'Does this upload my video?', a: 'No. Resize runs entirely in your browser using WebCodecs, canvas scaling, and a Web Worker.' },
+  { q: 'Will the audio stay?', a: 'AAC audio is passed through unchanged when possible. Non-AAC audio may be dropped in this first version.' },
+  { q: 'Which files work?', a: 'Today: MP4 / MOV / M4V containers with H.264 or browser-decodable HEVC video. The output is MP4 with H.264 video.' },
+];
+
+const sd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: `${SITE_NAME} Video Resizer`,
+    url: `${SITE_URL}/resize`,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any (browser-based)',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description,
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') },
+    })),
+  },
+];
+---
+<BaseLayout title={title} description={description} path="/resize" structuredData={sd}>
+  <ToolHeader
+    kicker="Tool · 03"
+    title="Resize video"
+    tagline="Make a smaller-resolution MP4 without uploading."
+    description="Drop a clip, choose 1080p, 720p, 480p or tiny 280p, and download a resized MP4. Everything runs in this tab."
+    accent="emerald"
+  >
+    <svg slot="icon" viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+  </ToolHeader>
+
+  <ResizeVideoTool />
+
+  <AdSlot position="resize-under-tool" size="970x250" />
+  <HowItWorks steps={steps} heading="How resizing happens" />
+  <Faq items={faq} heading="Resize · FAQ" />
+  <AdSlot position="resize-faq-bottom" size="728x90" />
+  <RelatedTools current="resize" />
+</BaseLayout>

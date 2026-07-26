@@ -9,7 +9,7 @@ import AdSlot from '../components/AdSlot.astro';
 import { SITE_NAME, SITE_URL } from '../lib/constants';
 
 const title = `${SITE_NAME} — Private video tools. Nothing uploads.`;
-const description = "Free video tools that run entirely in your browser. Compress, trim, mute and convert clips up to several gigabytes — your footage never leaves your device. No sign-up, no watermarks, no upload limits.";
+const description = "Free video tools that run entirely in your browser. Compress, brighten, resize, trim, mute and convert clips up to several gigabytes — your footage never leaves your device. No sign-up, no watermarks, no upload limits.";
 
 const steps = [
   { title: 'Pick a video', body: "Drag a clip onto the tool, or browse from your device. Nothing is sent anywhere — the tool lives inside this tab." },
@@ -24,7 +24,7 @@ const faq = [
   { q: 'Which formats does the compressor accept?', a: "Today: MP4 / MOV / M4V containers with H.264 (avc1) or HEVC (hvc1) video, and AAC audio. The output is always MP4 (H.264 + AAC). WebM, MKV and audio-only formats are on the roadmap." },
   { q: 'Why is it free?', a: "Because a flat HTML/JS bundle on a CDN costs us almost nothing to serve, and we plan to show a couple of unobtrusive ads around the content. No paywall, no freemium trap, no \"upgrade for files over 200MB\" routine." },
   { q: 'Does it work on iPhone or iPad?', a: "Yes, with caveats. Safari from iOS / iPadOS 17.4 onward supports WebCodecs, so the pipeline runs. The real ceiling is RAM: iPad Pro (8–16GB) handles 1–2GB clips comfortably; phones and base iPads (4–6GB shared) run out of room earlier. Short clips are fine on anything; multi-gigabyte talking-head footage is happier on a laptop or an iPad Pro." },
-  { q: 'When will the other tools launch?', a: "Compress is live. Convert, Trim, Mute, Extract audio and Rotate are in active development — each one ships when it works properly, not before." },
+  { q: 'When will the other tools launch?', a: "Compress, Brighten and Resize are live. Convert, Trim, Mute, Extract audio and Rotate are in active development — each one ships when it works properly, not before." },
 ];
 
 const sd = [

@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ToolHeader from '../components/ToolHeader.astro';
+import TrimVideoTool from '../components/tools/TrimVideoTool.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import Faq from '../components/Faq.astro';
+import RelatedTools from '../components/RelatedTools.astro';
+import AdSlot from '../components/AdSlot.astro';
+import { SITE_NAME, SITE_URL } from '../lib/constants';
+
+const title = 'Trim a video — cut clips locally in your browser · ' + SITE_NAME;
+const description = 'Trim and cut video clips locally in your browser. Set start and end times, no upload needed. MP4 / MOV with H.264 or HEVC.';
+
+const steps = [
+  { title: 'Drop the video', body: 'Pick an MP4 or MOV. The file stays on your device and is read by this tab only.' },
+  { title: 'Set the range', body: 'Type start and end times. Use minutes:seconds like 0:30 or 1:45. Leave End blank to keep the rest.' },
+  { title: 'Download the MP4', body: 'The browser re-encodes the kept portion locally, then gives you a fresh MP4.' },
+];
+
+const faq = [
+  { q: 'Is this frame-accurate?', a: 'It is as accurate as the keyframe structure of the source allows. The trim starts at the first decoded frame at or after your start time, so the cut may be a few frames earlier than requested. For most use cases this is imperceptible.' },
+  { q: 'Does this re-encode the video?', a: 'Yes. The kept portion is decoded and re-encoded to ensure a clean output file. We force a keyframe at the start of the trimmed section so the output plays correctly from the beginning.' },
+  { q: 'Does this upload my video?', a: 'No. Everything runs entirely in your browser using WebCodecs and a Web Worker.' },
+  { q: 'Will the audio stay?', a: 'AAC audio is passed through unchanged for the kept portion. Non-AAC audio may be dropped in this first version.' },
+  { q: 'Which files work?', a: 'Today: MP4 / MOV / M4V containers with H.264 or browser-decodable HEVC video. The output is MP4 with H.264 video.' },
+];
+
+const sd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: `${SITE_NAME} Video Trimmer`,
+    url: `${SITE_URL}/trim`,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any (browser-based)',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description,
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') },
+    })),
+  },
+];
+---
+<BaseLayout title={title} description={description} path="/trim" structuredData={sd}>
+  <ToolHeader
+    kicker="Tool · 05"
+    title="Trim video"
+    tagline="Cut a clip to the bit you want, nothing uploads."
+    description="Drop a video, set start and end times, and download the trimmed portion. Everything runs in this tab — your footage never touches a server."
+    accent="emerald"
+  >
+    <svg slot="icon" viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+  </ToolHeader>
+
+  <TrimVideoTool />
+
+  <AdSlot position="trim-under-tool" size="970x250" />
+  <HowItWorks steps={steps} heading="How trimming happens" />
+  <Faq items={faq} heading="Trim · FAQ" />
+  <AdSlot position="trim-faq-bottom" size="728x90" />
+  <RelatedTools current="trim" />
+</BaseLayout>

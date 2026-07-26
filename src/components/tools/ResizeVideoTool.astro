@@ -1,0 +1,577 @@
+---
+// Client-side video resizer.
+// Reuses the encoder worker: mp4box -> WebCodecs decode -> canvas scale -> WebCodecs encode -> mp4-muxer.
+import AdSlot from '../AdSlot.astro';
+---
+<section id="tool" class="mx-auto max-w-[1320px] px-5 sm:px-8 pt-10 pb-16">
+  <div class="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-8">
+    <div>
+      <div id="cap-warn" role="alert" class="mb-6 hidden border border-[var(--color-amber)] bg-[color-mix(in_srgb,var(--color-amber)_18%,var(--color-cream))] text-[var(--color-amber)] font-mono text-xs uppercase tracking-[0.14em] p-3 rounded-sm"></div>
+
+      <div
+        id="dropzone"
+        class="drop-target relative rounded-sm p-10 md:p-14 text-center cursor-pointer"
+        role="button"
+        tabindex="0"
+        aria-label="Drop a video file here, or click to browse"
+      >
+        <div class="scanline rounded-sm" data-scanline hidden></div>
+        <div class="relative">
+          <div class="mx-auto w-14 h-14 inline-flex items-center justify-center rounded-sm bg-[var(--color-emerald-lt)] text-[var(--color-emerald-dk)]">
+            <svg viewBox="0 0 24 24" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+          </div>
+          <h2 class="mt-5 display-3">Drop a video to resize.</h2>
+          <p class="mt-2 text-sm text-[color-mix(in_srgb,var(--color-ink)_75%,transparent)]">
+            Or <button type="button" id="browse" class="underline decoration-[var(--color-emerald-dk)] decoration-2 underline-offset-4">browse</button>.
+            Make a smaller 1080p, 720p, 480p or 280p MP4.
+          </p>
+        </div>
+        <input id="file-input" type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" class="sr-only" />
+      </div>
+
+      <div id="file-panel" class="mt-6 hidden">
+        <div class="card p-5">
+          <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 mb-4">
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="chip chip-ink min-w-0 max-w-full" style="display:inline-flex; max-width:100%;">
+                <span id="chip-name" class="truncate min-w-0 max-w-full block">video.mp4</span>
+              </span>
+              <span class="chip shrink-0" id="chip-size">0 B</span>
+              <span class="chip shrink-0" id="chip-duration" hidden>0:00</span>
+              <span class="chip shrink-0" id="chip-dims" hidden>--</span>
+            </div>
+            <div class="flex items-center gap-2 sm:shrink-0">
+              <button type="button" id="replace" class="btn btn-ghost !py-2 !px-3 flex-1 sm:flex-initial justify-center">Replace</button>
+              <button type="button" id="clear-all" class="btn btn-ghost !py-2 !px-3 flex-1 sm:flex-initial justify-center">Clear</button>
+            </div>
+          </div>
+
+          <div id="preview-row" class="grid md:grid-cols-[1fr_280px] gap-5 items-start scroll-mt-20">
+            <div class="relative rounded-sm overflow-hidden bg-black aspect-video">
+              <video id="preview" class="w-full h-full object-contain" playsinline muted controls></video>
+              <span class="absolute top-2 left-2 chip chip-ink !text-[10px] !py-0.5 !px-2">Original preview</span>
+              <span class="absolute top-2 right-2 stamp stamp-red">Local only</span>
+            </div>
+
+            <div class="space-y-5">
+              <div>
+                <div class="kicker mb-3">Output size</div>
+                <div class="grid grid-cols-2 gap-2" id="size-list">
+                  {[
+                    { id: '1080', title: '1080p', sub: 'large' },
+                    { id: '720', title: '720p', sub: 'smaller' },
+                    { id: '480', title: '480p', sub: 'small' },
+                    { id: '280', title: '280p', sub: 'tiny' },
+                  ].map((p) => (
+                    <label data-size={p.id} class:list={['size-card cursor-pointer p-3 border rounded-sm flex items-start gap-2', p.id === '720' ? 'border-[var(--color-emerald-dk)] bg-[color-mix(in_srgb,var(--color-emerald-lt)_55%,transparent)]' : 'border-[var(--color-rule)] bg-[var(--color-cream)]']}>
+                      <input type="radio" name="output-size" value={p.id} class="mt-1" checked={p.id === '720'} />
+                      <div class="min-w-0">
+                        <div class="font-mono text-[12px] uppercase tracking-[0.1em]">{p.title}</div>
+                        <div data-size-sub data-default-sub={p.sub} class="font-mono text-[10px] uppercase tracking-[0.08em] text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">{p.sub}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div class="kicker mb-3">Output quality</div>
+                <div class="grid gap-2" id="preset-list">
+                  {[
+                    { id: 'small', title: 'Standard', sub: 'recommended' },
+                    { id: 'tiny', title: 'Compact', sub: 'smallest file' },
+                    { id: 'high', title: 'Clean', sub: 'more detail' },
+                  ].map((p, i) => (
+                    <label data-preset={p.id} class:list={['preset-card cursor-pointer p-3 border rounded-sm flex items-start gap-3', i === 0 ? 'border-[var(--color-emerald-dk)] bg-[color-mix(in_srgb,var(--color-emerald-lt)_55%,transparent)]' : 'border-[var(--color-rule)] bg-[var(--color-cream)]']}>
+                      <input type="radio" name="preset" value={p.id} class="mt-1" checked={i === 0} />
+                      <div class="min-w-0">
+                        <div class="font-mono text-[12px] uppercase tracking-[0.12em]">{p.title}</div>
+                        <div class="font-mono text-[11px] text-[color-mix(in_srgb,var(--color-ink)_60%,transparent)]">{p.sub}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-6 flex flex-wrap items-center justify-between gap-4 rule pt-5">
+            <div class="w-full min-w-0 sm:flex-1">
+              <div class="flex items-center justify-between mb-1.5 font-mono text-[11px] tracking-[0.12em] uppercase text-[color-mix(in_srgb,var(--color-ink)_65%,transparent)]">
+                <span id="status-label">Idle</span>
+                <span id="progress-num">0%</span>
+              </div>
+              <div class="bar"><span id="progress-bar" style="width:0%"></span></div>
+              <div class="mt-3 grid grid-cols-[1fr_auto_1fr] gap-2 sm:gap-4 items-center">
+                <div class="min-w-0">
+                  <div class="kicker text-[10px]">Source</div>
+                  <div class="font-display text-[22px] sm:text-[26px] leading-none mt-0.5 truncate" id="in-stat">--</div>
+                </div>
+                <span class="font-mono text-[16px] text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]" aria-hidden="true">-></span>
+                <div class="min-w-0">
+                  <div class="kicker text-[10px]" id="out-label">Estimate</div>
+                  <div class="font-display text-[22px] sm:text-[26px] leading-none mt-0.5 truncate" id="out-stat">--</div>
+                </div>
+              </div>
+              <div class="mt-1 text-[11px] font-mono text-[var(--color-amber)] hidden" id="out-warn"></div>
+            </div>
+            <div class="flex flex-col-reverse sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+              <button id="cancel-btn" class="btn btn-ghost !py-2 !px-3 justify-center" hidden>Cancel</button>
+              <button id="process-btn" class="btn btn-primary justify-center" disabled>
+                Resize &amp; download
+                <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 3v14M6 11l6 6 6-6M5 21h14"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="result" class="mt-5 hidden border border-[var(--color-emerald-dk)] rounded-sm bg-[color-mix(in_srgb,var(--color-emerald-lt)_55%,transparent)] p-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div class="min-w-0">
+                <div class="kicker text-[var(--color-emerald-dk)]">Done</div>
+                <div class="font-display text-[22px] leading-tight mt-0.5 break-words"><span id="result-headline">Resized.</span></div>
+                <div class="mt-1 text-[12.5px] font-mono text-[color-mix(in_srgb,var(--color-ink)_82%,transparent)] break-words" id="result-detail">--</div>
+              </div>
+              <button id="download-btn" class="btn btn-ink justify-center w-full sm:w-auto">
+                Download MP4
+                <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 3v14M6 11l6 6 6-6M5 21h14"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="err" role="alert" class="mt-6 hidden border border-[var(--color-amber)] bg-[color-mix(in_srgb,var(--color-amber)_18%,var(--color-cream))] rounded-sm p-4">
+        <div class="flex items-center gap-2 font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--color-amber)] mb-2">
+          <span class="inline-flex items-center py-1 px-2 text-[10px] rounded-sm border border-[var(--color-amber)]">Didn't finish</span>
+          <span>We couldn't resize this one</span>
+        </div>
+        <div id="err-body" class="text-[14.5px] leading-relaxed text-[color-mix(in_srgb,var(--color-ink)_88%,transparent)]"></div>
+        <details id="err-advanced" class="mt-3 hidden">
+          <summary class="cursor-pointer select-none font-mono text-[11px] uppercase tracking-[0.14em] text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)] hover:text-[var(--color-ink)]">Advanced details</summary>
+          <div id="err-detail" class="mt-2 font-mono text-[12px] leading-relaxed text-[color-mix(in_srgb,var(--color-ink)_62%,transparent)] break-words"></div>
+        </details>
+      </div>
+    </div>
+
+    <aside class="space-y-5">
+      <div class="card p-5">
+        <div class="section-num">Local runtime</div>
+        <h3 class="font-display text-[22px] mt-1 leading-tight">What's running?</h3>
+        <ul class="mt-3 text-sm space-y-2 font-mono">
+          <li class="flex justify-between gap-4"><span class="text-[color-mix(in_srgb,var(--color-ink)_65%,transparent)]">Decode</span><span>WebCodecs</span></li>
+          <li class="flex justify-between gap-4"><span class="text-[color-mix(in_srgb,var(--color-ink)_65%,transparent)]">Resize</span><span>Canvas</span></li>
+          <li class="flex justify-between gap-4"><span class="text-[color-mix(in_srgb,var(--color-ink)_65%,transparent)]">Encode</span><span>H.264</span></li>
+          <li class="flex justify-between gap-4"><span class="text-[color-mix(in_srgb,var(--color-ink)_65%,transparent)]">Network</span><span class="text-[var(--color-emerald-dk)]" id="net-state">idle</span></li>
+        </ul>
+      </div>
+      <AdSlot position="resize-sidebar" size="300x250" />
+      <div class="card-ink p-5">
+        <div class="font-mono text-[11px] tracking-[0.2em] uppercase opacity-80">Heads up</div>
+        <p class="mt-2 text-[15px] leading-relaxed">
+          This changes the frame size, so the video has to be re-encoded. The work still happens locally in this tab.
+        </p>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<script>
+  import { formatBytes, formatDuration, downloadBlob, stripExtension, todayStamp } from '../../lib/format.ts';
+
+  type Preset = 'tiny' | 'small' | 'high';
+  type OutputSize = '1080' | '720' | '480' | '280';
+
+  const dropzone   = document.getElementById('dropzone') as HTMLDivElement;
+  const input      = document.getElementById('file-input') as HTMLInputElement;
+  const browse     = document.getElementById('browse') as HTMLButtonElement;
+  const panel      = document.getElementById('file-panel') as HTMLDivElement;
+  const preview    = document.getElementById('preview') as HTMLVideoElement;
+  const chipName   = document.getElementById('chip-name') as HTMLSpanElement;
+  const chipSize   = document.getElementById('chip-size') as HTMLSpanElement;
+  const chipDur    = document.getElementById('chip-duration') as HTMLSpanElement;
+  const chipDims   = document.getElementById('chip-dims') as HTMLSpanElement;
+  const replaceBtn = document.getElementById('replace') as HTMLButtonElement;
+  const clearBtn   = document.getElementById('clear-all') as HTMLButtonElement;
+  const processBtn = document.getElementById('process-btn') as HTMLButtonElement;
+  const cancelBtn  = document.getElementById('cancel-btn') as HTMLButtonElement;
+  const progBar    = document.getElementById('progress-bar') as HTMLSpanElement;
+  const progNum    = document.getElementById('progress-num') as HTMLSpanElement;
+  const statusLbl  = document.getElementById('status-label') as HTMLSpanElement;
+  const errEl      = document.getElementById('err') as HTMLDivElement;
+  const errBody    = document.getElementById('err-body') as HTMLDivElement;
+  const errAdvanced= document.getElementById('err-advanced') as HTMLDetailsElement;
+  const errDetail  = document.getElementById('err-detail') as HTMLDivElement;
+  const capWarn    = document.getElementById('cap-warn') as HTMLDivElement;
+  const inStat     = document.getElementById('in-stat') as HTMLSpanElement;
+  const outStat    = document.getElementById('out-stat') as HTMLSpanElement;
+  const outLabel   = document.getElementById('out-label') as HTMLDivElement;
+  const outWarn    = document.getElementById('out-warn') as HTMLDivElement;
+  const resultEl   = document.getElementById('result') as HTMLDivElement;
+  const resultDet  = document.getElementById('result-detail') as HTMLSpanElement;
+  const dlBtn      = document.getElementById('download-btn') as HTMLButtonElement;
+  const netState   = document.getElementById('net-state') as HTMLSpanElement;
+  const sizeList   = document.getElementById('size-list') as HTMLDivElement;
+  const presetList = document.getElementById('preset-list') as HTMLDivElement;
+  const scan       = dropzone.querySelector('[data-scanline]') as HTMLDivElement;
+
+  let currentFile: File | null = null;
+  let previewUrl: string | null = null;
+  let worker: Worker | null = null;
+  let outputBlob: Blob | null = null;
+  let outputName = '';
+  let outputDims = '';
+  let selectedPreset: Preset = 'small';
+  let selectedOutputSize: OutputSize = '720';
+  let sourceShortEdge = 0;
+  let working = false;
+
+  if (typeof (globalThis as any).VideoEncoder === 'undefined') {
+    capWarn.textContent = 'Heads up: WebCodecs is not enabled in this browser. Try latest Chrome or Edge.';
+    capWarn.classList.remove('hidden');
+  }
+
+  function showErr(msg: string, detail?: string) {
+    errBody.textContent = msg;
+    if (detail) {
+      errDetail.textContent = detail;
+      errAdvanced.classList.remove('hidden');
+    } else {
+      errDetail.textContent = '';
+      errAdvanced.classList.add('hidden');
+      errAdvanced.removeAttribute('open');
+    }
+    errEl.classList.remove('hidden');
+  }
+  function clearErr() {
+    errEl.classList.add('hidden');
+    errBody.textContent = '';
+    errDetail.textContent = '';
+    errAdvanced.classList.add('hidden');
+    errAdvanced.removeAttribute('open');
+  }
+  function setProgress(pct: number, label?: string) {
+    const c = Math.max(0, Math.min(100, pct));
+    progBar.style.width = `${c}%`;
+    progNum.textContent = `${Math.round(c)}%`;
+    if (label) statusLbl.textContent = label;
+  }
+  function getPreset(): Preset {
+    return selectedPreset;
+  }
+  function getOutputSize(): OutputSize {
+    return selectedOutputSize;
+  }
+  function getOutputHeight(): number {
+    return Number(getOutputSize());
+  }
+
+  function outputSizeCanShrink(size: OutputSize): boolean {
+    if (!sourceShortEdge) return true;
+    return Number(size) < sourceShortEdge;
+  }
+
+  const PRESET_BITRATES: Record<Preset, number> = {
+    tiny:  1_500_000,
+    small: 4_000_000,
+    high:  7_500_000,
+  };
+  function getOutputDimensions(inW: number, inH: number, outputHeight: number) {
+    const scale = Math.min(1, outputHeight / Math.min(inW, inH));
+    return {
+      width: Math.max(2, Math.round((inW * scale) / 2) * 2),
+      height: Math.max(2, Math.round((inH * scale) / 2) * 2),
+    };
+  }
+  function getTargetBitrate(preset: Preset, width: number, height: number) {
+    const pixelRatio = Math.max(0.05, Math.min(1, (width * height) / (1920 * 1080)));
+    const scaled = PRESET_BITRATES[preset] * Math.pow(pixelRatio, 0.72);
+    const floor = preset === 'tiny' ? 180_000 : preset === 'small' ? 280_000 : 420_000;
+    return Math.round(Math.max(floor, scaled));
+  }
+  function estimateOutputBytes(durationSec: number, preset: Preset): number {
+    const dims = getOutputDimensions(preview.videoWidth || 1920, preview.videoHeight || 1080, getOutputHeight());
+    const totalBits = (getTargetBitrate(preset, dims.width, dims.height) + 128_000) * durationSec;
+    return Math.round((totalBits / 8) * 1.02);
+  }
+  function refreshEstimate() {
+    if (!currentFile) return;
+    const dur = preview.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    const dims = getOutputDimensions(preview.videoWidth || 1920, preview.videoHeight || 1080, getOutputHeight());
+    const estBytes = estimateOutputBytes(dur, getPreset());
+    outLabel.textContent = 'Estimate';
+    outStat.textContent = `~${formatBytes(estBytes)} · ${getOutputSize()}p · ${dims.width}x${dims.height}`;
+    if (!outputSizeCanShrink(getOutputSize())) {
+      outWarn.textContent = `${getOutputSize()}p is the same size as this source, so it will not shrink the dimensions. Pick a smaller output size if one is available.`;
+      outWarn.classList.remove('hidden');
+    } else if (estBytes >= currentFile.size * 0.95) {
+      outWarn.textContent = 'Heads up: this may not shrink much because the source is already low-bitrate. Try 480p or 280p.';
+      outWarn.classList.remove('hidden');
+    } else {
+      outWarn.classList.add('hidden');
+    }
+  }
+
+  function setFile(file: File) {
+    clearErr();
+    resultEl.classList.add('hidden');
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    currentFile = file;
+    previewUrl = URL.createObjectURL(file);
+    preview.src = previewUrl;
+    outputDims = '';
+    sourceShortEdge = 0;
+    chipName.textContent = file.name;
+    chipSize.textContent = formatBytes(file.size);
+    inStat.textContent = formatBytes(file.size);
+    outStat.textContent = '--';
+    outLabel.textContent = 'Estimate';
+    chipDur.hidden = true;
+    chipDims.hidden = true;
+    preview.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(preview.duration)) {
+        chipDur.textContent = formatDuration(preview.duration);
+        chipDur.hidden = false;
+      }
+      if (preview.videoWidth && preview.videoHeight) {
+        chipDims.textContent = `${preview.videoWidth}x${preview.videoHeight}`;
+        chipDims.hidden = false;
+        sourceShortEdge = Math.min(preview.videoWidth, preview.videoHeight);
+        updateSizeAvailability();
+        if (!outputSizeCanShrink(selectedOutputSize)) {
+          selectOutputSize(bestShrinkingSize());
+        }
+      }
+      refreshEstimate();
+      requestAnimationFrame(() => document.getElementById('preview-row')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    }, { once: true });
+    panel.classList.remove('hidden');
+    setProgress(0, 'Idle');
+    processBtn.disabled = false;
+  }
+  function clear() {
+    if (working) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    currentFile = null;
+    outputBlob = null;
+    outputDims = '';
+    sourceShortEdge = 0;
+    preview.removeAttribute('src');
+    preview.load();
+    panel.classList.add('hidden');
+    resultEl.classList.add('hidden');
+    setProgress(0, 'Idle');
+  }
+
+  function updateCards(list: HTMLDivElement, active: string) {
+    list.querySelectorAll('label').forEach((c) => {
+      const r = c.querySelector<HTMLInputElement>('input[type="radio"]');
+      if (r?.checked) {
+        c.classList.add('border-[var(--color-emerald-dk)]', active);
+        c.classList.remove('border-[var(--color-rule)]', 'bg-[var(--color-cream)]');
+      } else {
+        c.classList.remove('border-[var(--color-emerald-dk)]', active);
+        c.classList.add('border-[var(--color-rule)]', 'bg-[var(--color-cream)]');
+      }
+    });
+  }
+
+  function hasAnyShrinkingSize() {
+    return (['1080', '720', '480', '280'] as OutputSize[]).some((size) => outputSizeCanShrink(size));
+  }
+
+  function updateSizeAvailability() {
+    const keepTinyEnabled = !hasAnyShrinkingSize();
+    sizeList.querySelectorAll<HTMLLabelElement>('.size-card').forEach((card) => {
+      const size = card.dataset.size as OutputSize | undefined;
+      const radio = card.querySelector<HTMLInputElement>('input[type="radio"]');
+      const sub = card.querySelector<HTMLElement>('[data-size-sub]');
+      if (!size || !radio) return;
+      const disabled = sourceShortEdge > 0 && !outputSizeCanShrink(size) && !(keepTinyEnabled && size === '280');
+      radio.disabled = disabled;
+      card.classList.toggle('opacity-55', disabled);
+      card.classList.toggle('cursor-not-allowed', disabled);
+      card.classList.toggle('cursor-pointer', !disabled);
+      if (sub) {
+        sub.textContent = outputSizeCanShrink(size) ? (sub.dataset.defaultSub || '') : 'same as source';
+      }
+    });
+  }
+
+  function bestShrinkingSize(): OutputSize {
+    const sizes: OutputSize[] = ['1080', '720', '480', '280'];
+    return sizes.find((size) => outputSizeCanShrink(size)) ?? '280';
+  }
+
+  function refreshEstimateSoon() {
+    refreshEstimate();
+    window.setTimeout(refreshEstimate, 0);
+    requestAnimationFrame(refreshEstimate);
+  }
+
+  function selectOutputSize(next: OutputSize) {
+    const radioForNext = sizeList.querySelector<HTMLInputElement>(`input[name="output-size"][value="${next}"]`);
+    if (radioForNext?.disabled) return;
+    selectedOutputSize = next;
+    sizeList.querySelectorAll<HTMLInputElement>('input[name="output-size"]').forEach((radio) => {
+      radio.checked = radio.value === next;
+    });
+    updateCards(sizeList, 'bg-[color-mix(in_srgb,var(--color-emerald-lt)_55%,transparent)]');
+    refreshEstimateSoon();
+  }
+
+  function selectPreset(next: Preset) {
+    selectedPreset = next;
+    presetList.querySelectorAll<HTMLInputElement>('input[name="preset"]').forEach((radio) => {
+      radio.checked = radio.value === next;
+    });
+    updateCards(presetList, 'bg-[color-mix(in_srgb,var(--color-emerald-lt)_55%,transparent)]');
+    refreshEstimateSoon();
+  }
+
+  sizeList.addEventListener('click', (e) => {
+    const card = (e.target as HTMLElement).closest<HTMLLabelElement>('.size-card');
+    const next = card?.dataset.size as OutputSize | undefined;
+    if (!next) return;
+    selectOutputSize(next);
+  });
+  sizeList.addEventListener('change', () => {
+    const radio = sizeList.querySelector<HTMLInputElement>('input[name="output-size"]:checked');
+    selectOutputSize((radio?.value as OutputSize) ?? selectedOutputSize);
+  });
+  sizeList.querySelectorAll<HTMLInputElement>('input[name="output-size"]').forEach((radio) => {
+    const selectThis = () => selectOutputSize(radio.value as OutputSize);
+    radio.addEventListener('input', selectThis);
+    radio.addEventListener('click', selectThis);
+  });
+  presetList.addEventListener('click', (e) => {
+    const card = (e.target as HTMLElement).closest<HTMLLabelElement>('.preset-card');
+    const next = card?.dataset.preset as Preset | undefined;
+    if (!next) return;
+    selectPreset(next);
+  });
+  presetList.addEventListener('change', () => {
+    const radio = presetList.querySelector<HTMLInputElement>('input[name="preset"]:checked');
+    selectPreset((radio?.value as Preset) ?? selectedPreset);
+  });
+  presetList.querySelectorAll<HTMLInputElement>('input[name="preset"]').forEach((radio) => {
+    const selectThis = () => selectPreset(radio.value as Preset);
+    radio.addEventListener('input', selectThis);
+    radio.addEventListener('click', selectThis);
+  });
+
+  dropzone.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id === 'browse') return;
+    input.click();
+  });
+  dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+  });
+  browse.addEventListener('click', (e) => { e.stopPropagation(); input.click(); });
+  replaceBtn.addEventListener('click', () => input.click());
+  clearBtn.addEventListener('click', clear);
+  ['dragenter', 'dragover'].forEach((evt) => dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    dropzone.classList.add('is-dragging');
+    if (scan) scan.hidden = false;
+  }));
+  ['dragleave', 'drop'].forEach((evt) => dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    if (evt === 'dragleave' && (e.target !== dropzone)) return;
+    dropzone.classList.remove('is-dragging');
+    if (scan) scan.hidden = true;
+  }));
+  dropzone.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    setFile(e.dataTransfer.files[0]);
+  });
+  input.addEventListener('change', () => {
+    if (input.files?.length) setFile(input.files[0]);
+    input.value = '';
+  });
+
+  function spawnWorker(): Worker {
+    return new Worker(new URL('../../workers/encoder.worker.ts', import.meta.url), { type: 'module' });
+  }
+
+  processBtn.addEventListener('click', () => {
+    if (!currentFile || working) return;
+    clearErr();
+    resultEl.classList.add('hidden');
+    working = true;
+    processBtn.disabled = true;
+    cancelBtn.hidden = false;
+    netState.textContent = 'idle (still no upload)';
+    const preset = getPreset();
+    const outputHeight = getOutputHeight();
+    const outputLabel = `${getOutputSize()}p`;
+    outputName = `${stripExtension(currentFile.name)}-resized-${outputLabel}-${todayStamp()}.mp4`;
+    worker = spawnWorker();
+    worker.onmessage = (e) => {
+      const m = e.data as any;
+      if (m.type === 'status') {
+        if (typeof m.pct === 'number') setProgress(m.pct, m.label);
+        else statusLbl.textContent = m.label;
+      } else if (m.type === 'meta') {
+        outputDims = `${m.widthOut}x${m.heightOut}`;
+        statusLbl.textContent = m.hasAudio ? 'Resizing video + audio' : 'Resizing video';
+      } else if (m.type === 'progress') {
+        if (m.stage === 'read' && m.total) setProgress((m.read / m.total) * 8);
+        else if (m.stage === 'encode' && m.totalSamples) setProgress(8 + Math.min(1, m.encoded / m.totalSamples) * 86);
+      } else if (m.type === 'done') {
+        outputBlob = m.blob as Blob;
+        outStat.textContent = formatBytes(outputBlob.size);
+        outLabel.textContent = 'Output';
+        outWarn.classList.add('hidden');
+        const sourceSize = currentFile?.size ?? 0;
+        const ratio = sourceSize > 0 ? (1 - outputBlob.size / sourceSize) * 100 : 0;
+        resultDet.textContent = `${formatBytes(sourceSize)} -> ${formatBytes(outputBlob.size)} · ${outputDims || outputLabel} · ${(m.durationMs / 1000).toFixed(1)}s`;
+        (document.getElementById('result-headline') as HTMLSpanElement).textContent = ratio > 2 ? `Smaller by ${Math.round(ratio)}%.` : 'Resized.';
+        resultEl.classList.remove('hidden');
+        setProgress(100, 'Done');
+        requestAnimationFrame(() => dlBtn.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        finish();
+      } else if (m.type === 'error') {
+        showErr(m.message || 'Resize failed.', m.detail);
+        setProgress(0, 'Failed');
+        finish();
+      }
+    };
+    worker.onerror = (e) => {
+      showErr(e.message || 'Worker crashed.');
+      setProgress(0, 'Failed');
+      finish();
+    };
+    worker.postMessage({ type: 'start', file: currentFile, preset, outputHeight, operation: { type: 'compress' } });
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    if (!worker) return;
+    worker.postMessage({ type: 'cancel' });
+    setTimeout(() => {
+      worker?.terminate();
+      worker = null;
+      setProgress(0, 'Cancelled');
+      finish();
+    }, 200);
+  });
+  function finish() {
+    working = false;
+    processBtn.disabled = !currentFile;
+    cancelBtn.hidden = true;
+    if (worker) {
+      const w = worker;
+      setTimeout(() => w.terminate(), 100);
+      worker = null;
+    }
+  }
+  dlBtn.addEventListener('click', () => {
+    if (outputBlob) downloadBlob(outputBlob, outputName);
+  });
+</script>
+
+<style>
+  .preset-card, .size-card { transition: border-color .15s, background .15s; }
+  video { background: #000; }
+</style>

@@ -19,9 +19,13 @@ import MP4Box from 'mp4box';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 
 type Preset = 'tiny' | 'small' | 'high';
+type Operation =
+  | { type: 'compress' }
+  | { type: 'brighten'; brightness: number }
+  | { type: 'trim'; trimStart: number; trimEnd: number };
 
 type InMsg =
-  | { type: 'start'; file: File; preset: Preset }
+  | { type: 'start'; file: File; preset: Preset; operation?: Operation; outputHeight?: number | null }
   | { type: 'cancel' };
 
 type OutMsg =
@@ -83,7 +87,7 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
     cancelled = false;
     const t0 = performance.now();
     try {
-      await runCompression(msg.file, msg.preset);
+      await runCompression(msg.file, msg.preset, msg.operation ?? { type: 'compress' }, msg.outputHeight ?? null);
       post({ type: 'done', blob: lastBlob!, size: lastBlob!.size, durationMs: performance.now() - t0 });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -100,13 +104,19 @@ let samplesIn = 0;
 let framesDecoded = 0;
 let chunksEncoded = 0;
 
-async function runCompression(file: File, preset: Preset) {
+async function runCompression(file: File, preset: Preset, operation: Operation, outputHeight: number | null) {
   samplesIn = 0;
   framesDecoded = 0;
   chunksEncoded = 0;
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') {
     throw new Error("Your browser doesn't support WebCodecs. Try the latest Chrome, Edge or Firefox.");
   }
+
+  const isTrim = operation.type === 'trim';
+  const trimStartSec = isTrim ? Math.max(0, operation.trimStart) : 0;
+  const trimEndSec = isTrim ? Math.max(trimStartSec + 0.1, operation.trimEnd) : Infinity;
+  const trimStartMicros = trimStartSec * 1_000_000;
+  const trimEndMicros = trimEndSec * 1_000_000;
 
   post({ type: 'status', label: 'Reading file', pct: 1 });
   phase('start', `${file.name} · ${file.size} bytes`);
@@ -223,15 +233,7 @@ async function runCompression(file: File, preset: Preset) {
     ? Math.max(1, Math.round((videoTrack.nb_samples * videoTrack.timescale) / videoTrack.duration))
     : 30;
 
-  // Output dims: keep aspect, cap at 1920 on long edge.
-  const maxDim = 1920;
-  let outW = inW;
-  let outH = inH;
-  if (Math.max(inW, inH) > maxDim) {
-    const s = maxDim / Math.max(inW, inH);
-    outW = Math.max(2, Math.round((inW * s) / 2) * 2);
-    outH = Math.max(2, Math.round((inH * s) / 2) * 2);
-  }
+  const { outW, outH } = getOutputDimensions(inW, inH, outputHeight);
 
   const durationSec = videoTrack.duration / videoTrack.timescale;
 
@@ -272,7 +274,7 @@ async function runCompression(file: File, preset: Preset) {
     codec: 'avc1.42E033',
     width: outW,
     height: outH,
-    bitrate: presetBitrates[preset],
+    bitrate: getTargetBitrate(preset, outW, outH),
     framerate: fps,
     avc: { format: 'avc' },
     bitrateMode: 'variable',
@@ -354,22 +356,53 @@ async function runCompression(file: File, preset: Preset) {
 
   // -------- Video decoder --------
   const willScale = outW !== inW || outH !== inH;
-  let scaler: OffscreenCanvas | null = null;
-  let scalerCtx: OffscreenCanvasRenderingContext2D | null = null;
-  if (willScale) {
-    scaler = new OffscreenCanvas(outW, outH);
-    scalerCtx = scaler.getContext('2d');
+  const brightnessPct = operation.type === 'brighten'
+    ? Math.max(0, Math.min(80, operation.brightness))
+    : 0;
+  const willFilter = brightnessPct > 0;
+  const brightnessFactor = 1 + brightnessPct / 100;
+  let processor: OffscreenCanvas | null = null;
+  let processorCtx: OffscreenCanvasRenderingContext2D | null = null;
+  let usePixelBrightness = false;
+  if (willScale || willFilter) {
+    processor = new OffscreenCanvas(outW, outH);
+    processorCtx = processor.getContext('2d');
+    if (!processorCtx) {
+      throw new Error("Your browser couldn't create the local video canvas we need for this edit. Try Chrome or Edge on desktop.");
+    }
+    if (willFilter && 'filter' in processorCtx) {
+      processorCtx.filter = `brightness(${100 + brightnessPct}%)`;
+    } else if (willFilter) {
+      usePixelBrightness = true;
+      phase('filter.pixel-fallback', `brightness +${brightnessPct}%`);
+    } else {
+      processorCtx.filter = 'none';
+    }
+    if (willFilter) phase('filter.configured', `brightness +${brightnessPct}%`);
   }
 
   const decoder = new VideoDecoder({
     output: (frame) => {
       try {
         if (cancelled || pipelineErr) { frame.close(); return; }
+        if (frame.timestamp < trimStartMicros) { frame.close(); return; }
+        if (frame.timestamp > trimEndMicros) { frame.close(); return; }
         if (framesDecoded === 0) phase('decoder.first-frame');
-        const keyFrame = framesDecoded % Math.max(1, fps * 2) === 0;
-        if (willScale && scalerCtx) {
-          scalerCtx.drawImage(frame, 0, 0, outW, outH);
-          const scaled = new VideoFrame(scaler!, { timestamp: frame.timestamp, duration: frame.duration ?? undefined });
+        const isFirstInRange = chunksEncoded === 0;
+        const keyFrame = isFirstInRange || framesDecoded % Math.max(1, fps * 2) === 0;
+        if (processor && processorCtx) {
+          processorCtx.drawImage(frame, 0, 0, outW, outH);
+          if (usePixelBrightness) {
+            const image = processorCtx.getImageData(0, 0, outW, outH);
+            const px = image.data;
+            for (let i = 0; i < px.length; i += 4) {
+              px[i] = Math.min(255, px[i] * brightnessFactor);
+              px[i + 1] = Math.min(255, px[i + 1] * brightnessFactor);
+              px[i + 2] = Math.min(255, px[i + 2] * brightnessFactor);
+            }
+            processorCtx.putImageData(image, 0, 0);
+          }
+          const scaled = new VideoFrame(processor, { timestamp: frame.timestamp, duration: frame.duration ?? undefined });
           frame.close();
           encoder.encode(scaled, { keyFrame });
           scaled.close();
@@ -425,9 +458,11 @@ async function runCompression(file: File, preset: Preset) {
       inputFile.releaseUsedSamples(_id, samples[samples.length - 1].number + 1);
     } else if (user === 'audio' && audioOk && audioDesc) {
       for (const s of samples) {
+        const ts = (s.cts * 1_000_000) / s.timescale;
+        if (ts < trimStartMicros || ts > trimEndMicros) continue;
         const chunk = new EncodedAudioChunk({
           type: 'key',
-          timestamp: (s.cts * 1_000_000) / s.timescale,
+          timestamp: ts,
           duration: (s.duration * 1_000_000) / s.timescale,
           data: s.data,
         });
@@ -474,6 +509,11 @@ async function runCompression(file: File, preset: Preset) {
       if (cancelled || pipelineErr) break;
       const next = videoChunkQueue.shift();
       if (!next) continue;
+      // If every queued chunk is beyond trimEnd, we can stop.
+      if (isTrim && videoChunkQueue.length > 0 && videoChunkQueue.every((c) => c.chunk.timestamp > trimEndMicros)) {
+        allVideoSamplesEmitted = true;
+        break;
+      }
       try {
         decoder.decode(next.chunk);
         lastDecodedSample = next.sampleNumber;
@@ -561,6 +601,32 @@ async function runCompression(file: File, preset: Preset) {
 }
 
 // ---------- Helpers ----------
+
+function getOutputDimensions(inW: number, inH: number, outputHeight: number | null) {
+  let scale = 1;
+  if (outputHeight && outputHeight > 0) {
+    const shortEdge = Math.min(inW, inH);
+    scale = Math.min(1, outputHeight / shortEdge);
+  } else {
+    // Default safety cap for "Original": keep aspect, but don't emit larger
+    // than 1920 on the long edge.
+    const maxDim = 1920;
+    scale = Math.min(1, maxDim / Math.max(inW, inH));
+  }
+
+  return {
+    outW: Math.max(2, Math.round((inW * scale) / 2) * 2),
+    outH: Math.max(2, Math.round((inH * scale) / 2) * 2),
+  };
+}
+
+function getTargetBitrate(preset: Preset, outW: number, outH: number) {
+  const basePixels = 1920 * 1080;
+  const pixelRatio = Math.max(0.05, Math.min(1, (outW * outH) / basePixels));
+  const scaled = presetBitrates[preset] * Math.pow(pixelRatio, 0.72);
+  const floor = preset === 'tiny' ? 180_000 : preset === 'small' ? 280_000 : 420_000;
+  return Math.round(Math.max(floor, scaled));
+}
 
 // Extract the avcC / hvcC config record bytes from a track's sample description.
 // IMPORTANT: mp4box's DataStream over-allocates its buffer (grows in chunks),

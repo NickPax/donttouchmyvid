@@ -1,8 +1,12 @@
 ---
+import { BUILD_LABEL } from '../lib/build';
+
 const path = Astro.url.pathname;
 const isActive = (p: string) => (path === p || (p !== '/' && path.startsWith(p)));
 const links = [
   { href: '/compress',    label: 'Compress' },
+  { href: '/brighten',    label: 'Brighten' },
+  { href: '/resize',      label: 'Resize' },
   { href: '/convert',     label: 'Convert' },
   { href: '/trim',        label: 'Trim' },
   { href: '/mute',        label: 'Mute' },
@@ -43,6 +47,9 @@ const links = [
     </nav>
 
     <div class="flex items-center gap-2 sm:gap-3">
+      <span class="hidden lg:inline-flex chip" title={BUILD_LABEL}>
+        {BUILD_LABEL}
+      </span>
       <span class="hidden xl:inline-flex chip chip-green">
         <span class="w-1.5 h-1.5 rounded-full bg-[var(--color-emerald-dk)] blink"></span>
         0 bytes uploaded
@@ -104,6 +111,9 @@ const links = [
           ]}
         >{l.label}</a>
       ))}
+      <span class="mt-2 px-2 pt-3 border-t border-[var(--color-rule)] font-mono text-[11px] uppercase tracking-[0.14em] text-[color-mix(in_srgb,var(--color-ink)_60%,transparent)]">
+        {BUILD_LABEL}
+      </span>
     </nav>
   </div>
 </header>

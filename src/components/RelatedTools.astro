@@ -1,11 +1,13 @@
 ---
-type Props = { current: 'compress' | 'convert' | 'trim' | 'mute' | 'extract-audio' | 'rotate' };
+type Props = { current: 'compress' | 'brighten' | 'resize' | 'convert' | 'trim' | 'mute' | 'extract-audio' | 'rotate' };
 const { current } = Astro.props;
 
 const all = [
   { id: 'compress',      href: '/compress',      title: 'Compress',      sub: 'Shrink multi-gigabyte clips locally.', live: true  },
+  { id: 'brighten',      href: '/brighten',      title: 'Brighten',      sub: 'Lift dark footage in this tab.',       live: true  },
+  { id: 'resize',        href: '/resize',        title: 'Resize',        sub: 'Export 1080p, 720p, 480p or 280p.',   live: true  },
   { id: 'convert',       href: '/convert',       title: 'Convert',       sub: 'MP4, MOV, WebM, MKV — pick and swap.', live: false },
-  { id: 'trim',          href: '/trim',          title: 'Trim',          sub: 'Top and tail without re-encoding.',     live: false },
+  { id: 'trim',          href: '/trim',          title: 'Trim',          sub: 'Top and tail without re-encoding.',     live: true },
   { id: 'mute',          href: '/mute',          title: 'Mute',          sub: 'Strip the audio track cleanly.',        live: false },
   { id: 'extract-audio', href: '/extract-audio', title: 'Extract audio', sub: 'Pull soundtracks out as MP3 or WAV.',   live: false },
   { id: 'rotate',        href: '/rotate',        title: 'Rotate',        sub: 'Fix sideways phone footage.',           live: false },
