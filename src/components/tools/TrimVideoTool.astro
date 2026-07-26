@@ -71,6 +71,30 @@ import AdSlot from '../AdSlot.astro';
               </div>
 
               <div>
+                <div class="kicker mb-3">Timeline</div>
+                <div id="timeline" class="relative h-10 select-none cursor-pointer" style="touch-action: none;">
+                  <!-- Background track -->
+                  <div class="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 rounded-full bg-[var(--color-rule)]"></div>
+                  <!-- Range fill -->
+                  <div id="timeline-fill" class="absolute top-1/2 -translate-y-1/2 h-2 rounded-full bg-[var(--color-emerald)]" style="left: 0%; right: 0%;"></div>
+                  <!-- Start handle -->
+                  <div id="timeline-handle-start" class="group absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[var(--color-emerald-dk)] border-2 border-[var(--color-paper)] shadow cursor-ew-resize z-10 hover:scale-110 transition-transform" style="left: 0%;">
+                    <div class="absolute -top-6 left-1/2 -translate-x-1/2 font-mono text-[10px] whitespace-nowrap text-[var(--color-ink)] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" id="timeline-label-start">0:00</div>
+                  </div>
+                  <!-- End handle -->
+                  <div id="timeline-handle-end" class="group absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[var(--color-emerald-dk)] border-2 border-[var(--color-paper)] shadow cursor-ew-resize z-10 hover:scale-110 transition-transform" style="left: 100%;">
+                    <div class="absolute -top-6 left-1/2 -translate-x-1/2 font-mono text-[10px] whitespace-nowrap text-[var(--color-ink)] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" id="timeline-label-end">0:00</div>
+                  </div>
+                  <!-- Hover cursor line -->
+                  <div id="timeline-cursor" class="absolute top-0 bottom-0 w-px bg-[var(--color-amber)] opacity-0 pointer-events-none z-0" style="left: 0%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-[10px] text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)] mt-1">
+                  <span id="timeline-min">0:00</span>
+                  <span id="timeline-max">0:00</span>
+                </div>
+              </div>
+
+              <div>
                 <div class="kicker mb-3">Output quality</div>
                 <div class="grid gap-2" id="preset-list">
                   {[
@@ -321,6 +345,10 @@ import AdSlot from '../AdSlot.astro';
       if (Number.isFinite(preview.duration)) {
         chipDur.textContent = formatDuration(preview.duration);
         chipDur.hidden = false;
+        tlDuration = preview.duration;
+        timelineMin.textContent = '0:00';
+        timelineMax.textContent = formatDuration(tlDuration);
+        updateTimeline();
       }
       if (preview.videoWidth && preview.videoHeight) {
         chipDims.textContent = `${preview.videoWidth}x${preview.videoHeight}`;
@@ -393,6 +421,135 @@ import AdSlot from '../AdSlot.astro';
 
   trimStartIn.addEventListener('input', refreshEstimateSoon);
   trimEndIn.addEventListener('input', refreshEstimateSoon);
+
+  // ── Timeline scrubber ────────────────────────────────────────────
+  const timeline      = document.getElementById('timeline') as HTMLDivElement;
+  const timelineFill  = document.getElementById('timeline-fill') as HTMLDivElement;
+  const handleStart   = document.getElementById('timeline-handle-start') as HTMLDivElement;
+  const handleEnd     = document.getElementById('timeline-handle-end') as HTMLDivElement;
+  const labelStart    = document.getElementById('timeline-label-start') as HTMLDivElement;
+  const labelEnd      = document.getElementById('timeline-label-end') as HTMLDivElement;
+  const timelineMin   = document.getElementById('timeline-min') as HTMLSpanElement;
+  const timelineMax   = document.getElementById('timeline-max') as HTMLSpanElement;
+  const timelineCursor= document.getElementById('timeline-cursor') as HTMLDivElement;
+
+  let tlDragging: 'start' | 'end' | null = null;
+  let tlDuration = 0;
+
+  function updateTimeline() {
+    if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
+    const trim = getTrimValues();
+    if (!trim) return;
+    const start = Math.max(0, Math.min(trim.start, tlDuration));
+    const end = trim.end !== null ? Math.max(start, Math.min(trim.end, tlDuration)) : tlDuration;
+    const startPct = (start / tlDuration) * 100;
+    const endPct = (end / tlDuration) * 100;
+    handleStart.style.left = `${startPct}%`;
+    handleEnd.style.left = `${endPct}%`;
+    timelineFill.style.left = `${startPct}%`;
+    timelineFill.style.right = `${100 - endPct}%`;
+    labelStart.textContent = formatDuration(start);
+    labelEnd.textContent = formatDuration(end);
+  }
+
+  function pctToTime(pct: number): number {
+    return Math.max(0, Math.min(tlDuration, (pct / 100) * tlDuration));
+  }
+
+  function getPctFromEvent(e: MouseEvent | TouchEvent): number {
+    const rect = timeline.getBoundingClientRect();
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    return Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+  }
+
+  function onTlMove(e: MouseEvent | TouchEvent) {
+    e.preventDefault();
+    if (!tlDragging) return;
+    const pct = getPctFromEvent(e);
+    const time = pctToTime(pct);
+    if (tlDragging === 'start') {
+      const endVal = getTrimValues()?.end ?? tlDuration;
+      const clamped = Math.min(time, endVal - 0.1);
+      trimStartIn.value = formatDuration(Math.max(0, clamped));
+    } else {
+      const startVal = getTrimValues()?.start ?? 0;
+      const clamped = Math.max(time, startVal + 0.1);
+      trimEndIn.value = formatDuration(Math.min(tlDuration, clamped));
+    }
+    updateTimeline();
+    refreshEstimateSoon();
+  }
+
+  function onTlUp() {
+    handleStart.classList.remove('scale-125');
+    handleEnd.classList.remove('scale-125');
+    tlDragging = null;
+    document.body.style.cursor = '';
+    labelStart.style.opacity = '';
+    labelEnd.style.opacity = '';
+    window.removeEventListener('mousemove', onTlMove);
+    window.removeEventListener('mouseup', onTlUp);
+    window.removeEventListener('touchmove', onTlMove);
+    window.removeEventListener('touchend', onTlUp);
+  }
+
+  function startDrag(which: 'start' | 'end', e: MouseEvent | TouchEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    tlDragging = which;
+    const activeHandle = which === 'start' ? handleStart : handleEnd;
+    activeHandle.classList.add('scale-125');
+    // Force labels visible during drag
+    labelStart.style.opacity = '1';
+    labelEnd.style.opacity = '1';
+    document.body.style.cursor = 'ew-resize';
+    window.addEventListener('mousemove', onTlMove);
+    window.addEventListener('mouseup', onTlUp);
+    window.addEventListener('touchmove', onTlMove, { passive: false });
+    window.addEventListener('touchend', onTlUp);
+  }
+
+  handleStart.addEventListener('mousedown', (e) => startDrag('start', e));
+  handleStart.addEventListener('touchstart', (e) => startDrag('start', e), { passive: false });
+  handleEnd.addEventListener('mousedown', (e) => startDrag('end', e));
+  handleEnd.addEventListener('touchstart', (e) => startDrag('end', e), { passive: false });
+
+  // Click on track to seek nearest handle
+  timeline.addEventListener('click', (e) => {
+    if (tlDragging) return;
+    if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
+    const rect = timeline.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const time = pctToTime(pct);
+    const trim = getTrimValues();
+    if (!trim) return;
+    const distStart = Math.abs(time - trim.start);
+    const distEnd = trim.end !== null ? Math.abs(time - trim.end) : Infinity;
+    if (distStart <= distEnd) {
+      const endVal = trim.end ?? tlDuration;
+      trimStartIn.value = formatDuration(Math.min(time, endVal - 0.1));
+    } else {
+      const startVal = trim.start;
+      trimEndIn.value = formatDuration(Math.max(time, startVal + 0.1));
+    }
+    updateTimeline();
+    refreshEstimateSoon();
+  });
+
+  timeline.addEventListener('mousemove', (e) => {
+    if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
+    const rect = timeline.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    timelineCursor.style.left = `${pct}%`;
+    timelineCursor.style.opacity = '1';
+  });
+  timeline.addEventListener('mouseleave', () => {
+    timelineCursor.style.opacity = '0';
+  });
+
+  // Hook into setFile to populate timeline
+  const origSetFile = setFile;
+  (window as any).__setFile = origSetFile;
 
   dropzone.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id === 'browse') return;
