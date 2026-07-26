@@ -59,29 +59,26 @@ import AdSlot from '../AdSlot.astro';
               <!-- Dim right of end -->
               <div id="pv-dim-right" class="pointer-events-none absolute inset-y-0 right-0 z-10 bg-black/50" style="width: 0%"></div>
 
-              <!-- Start handle -->
-              <div id="pv-handle-start" class="group absolute inset-y-0 z-20 flex touch-none cursor-ew-resize items-center justify-start" style="left: 0%; width: 24px">
+              <!-- Start handle (grab area stays above controls) -->
+              <div id="pv-handle-start" class="group absolute top-3 bottom-[18%] z-20 flex touch-none cursor-ew-resize items-center justify-start" style="left: 0%; width: 24px">
                 <div class="relative h-full w-1 bg-[var(--color-emerald)] shadow-[0_0_0_1px_rgba(0,0,0,.6)]">
                   <span class="absolute top-1/2 left-1/2 h-6 w-4 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald)] shadow-[0_0_0_2px_rgba(0,0,0,.5)]"></span>
                 </div>
-                <div id="pv-label-start" class="absolute top-2 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
+                <div id="pv-label-start" class="absolute top-0 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
               </div>
 
               <!-- End handle -->
-              <div id="pv-handle-end" class="group absolute inset-y-0 z-20 flex touch-none cursor-ew-resize items-center justify-end" style="left: 100%; width: 24px; transform: translateX(-100%)">
+              <div id="pv-handle-end" class="group absolute top-3 bottom-[18%] z-20 flex touch-none cursor-ew-resize items-center justify-end" style="left: 100%; width: 24px; transform: translateX(-100%)">
                 <div class="relative h-full w-1 bg-[var(--color-emerald)] shadow-[0_0_0_1px_rgba(0,0,0,.6)]">
                   <span class="absolute top-1/2 left-1/2 h-6 w-4 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald)] shadow-[0_0_0_2px_rgba(0,0,0,.5)]"></span>
                 </div>
-                <div id="pv-label-end" class="absolute top-2 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
+                <div id="pv-label-end" class="absolute top-0 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
               </div>
 
               <!-- Playhead -->
-              <div id="pv-playhead" class="pointer-events-none absolute inset-y-0 z-10 w-px bg-white/80 -translate-x-1/2" style="left: 0%">
+              <div id="pv-playhead" class="pointer-events-none absolute top-3 bottom-[18%] z-10 w-px bg-white/80 -translate-x-1/2" style="left: 0%">
                 <span class="absolute -top-0.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-white shadow"></span>
               </div>
-
-              <!-- Click overlay for seek -->
-              <div id="pv-click" class="absolute inset-0 z-0 cursor-pointer"></div>
             </div>
 
             <div class="space-y-5">
@@ -97,7 +94,7 @@ import AdSlot from '../AdSlot.astro';
                     <input id="trim-end" type="text" placeholder="0:00" class="mt-1 w-full px-2 py-2 border border-[var(--color-rule)] rounded-sm bg-[var(--color-cream)] font-mono text-sm focus:outline-none focus:border-[var(--color-emerald-dk)]" />
                   </div>
                 </div>
-                <p class="mt-2 text-[11px] font-mono text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">Use M:SS or H:MM:SS. Leave End blank for end of clip. Drag the green bars on the video to trim.</p>
+                <p class="mt-2 text-[11px] font-mono text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">Use M:SS or H:MM:SS. Leave End blank for end of clip. Drag the green bars on the video to trim — they sit above the controls.</p>
               </div>
 
               <div>
@@ -435,7 +432,6 @@ import AdSlot from '../AdSlot.astro';
   const pvLabelStart = document.getElementById('pv-label-start') as HTMLDivElement;
   const pvLabelEnd   = document.getElementById('pv-label-end') as HTMLDivElement;
   const pvPlayhead   = document.getElementById('pv-playhead') as HTMLDivElement;
-  const pvClick      = document.getElementById('pv-click') as HTMLDivElement;
 
   let tlDragging: 'start' | 'end' | null = null;
   let tlDuration = 0;
@@ -528,28 +524,6 @@ import AdSlot from '../AdSlot.astro';
   pvHandleStart.addEventListener('touchstart', (e) => startDrag('start', e), { passive: false });
   pvHandleEnd.addEventListener('mousedown', (e) => startDrag('end', e));
   pvHandleEnd.addEventListener('touchstart', (e) => startDrag('end', e), { passive: false });
-
-  // Click on video to seek / snap nearest handle
-  pvClick.addEventListener('click', (e) => {
-    if (tlDragging) return;
-    if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
-    const pct = getPctFromEvent(e);
-    const time = pctToTime(pct);
-    const trim = getTrimValues();
-    if (!trim) return;
-    const distStart = Math.abs(time - trim.start);
-    const distEnd = trim.end !== null ? Math.abs(time - trim.end) : Infinity;
-    if (distStart <= distEnd) {
-      const endVal = trim.end ?? tlDuration;
-      trimStartIn.value = formatDuration(Math.min(time, endVal - 0.1));
-    } else {
-      const startVal = trim.start;
-      trimEndIn.value = formatDuration(Math.max(time, startVal + 0.1));
-    }
-    updateOverlay();
-    seekPreview(pctToTime(getPctFromEvent(e)));
-    refreshEstimateSoon();
-  });
 
   // Playhead tracking
   preview.addEventListener('timeupdate', () => {
