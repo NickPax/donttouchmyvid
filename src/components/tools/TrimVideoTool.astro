@@ -48,10 +48,40 @@ import AdSlot from '../AdSlot.astro';
           </div>
 
           <div id="preview-row" class="grid md:grid-cols-[1fr_280px] gap-5 items-start scroll-mt-20">
-            <div class="relative rounded-sm overflow-hidden bg-black aspect-video">
+            <!-- Video preview with trim overlays -->
+            <div id="preview-wrap" class="relative rounded-sm overflow-hidden bg-black aspect-video select-none" style="touch-action: pan-y;">
               <video id="preview" class="w-full h-full object-contain" playsinline muted controls></video>
-              <span class="absolute top-2 left-2 chip chip-ink !text-[10px] !py-0.5 !px-2">Original preview</span>
-              <span class="absolute top-2 right-2 stamp stamp-red">Local only</span>
+              <span class="absolute top-2 left-2 chip chip-ink !text-[10px] !py-0.5 !px-2 z-30">Original preview</span>
+              <span class="absolute top-2 right-2 stamp stamp-red z-30">Local only</span>
+
+              <!-- Dim left of start -->
+              <div id="pv-dim-left" class="pointer-events-none absolute inset-y-0 left-0 z-10 bg-black/50" style="width: 0%"></div>
+              <!-- Dim right of end -->
+              <div id="pv-dim-right" class="pointer-events-none absolute inset-y-0 right-0 z-10 bg-black/50" style="width: 0%"></div>
+
+              <!-- Start handle -->
+              <div id="pv-handle-start" class="group absolute inset-y-0 z-20 flex touch-none cursor-ew-resize items-center justify-start" style="left: 0%; width: 24px">
+                <div class="relative h-full w-1 bg-[var(--color-emerald)] shadow-[0_0_0_1px_rgba(0,0,0,.6)]">
+                  <span class="absolute top-1/2 left-1/2 h-6 w-4 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald)] shadow-[0_0_0_2px_rgba(0,0,0,.5)]"></span>
+                </div>
+                <div id="pv-label-start" class="absolute top-2 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
+              </div>
+
+              <!-- End handle -->
+              <div id="pv-handle-end" class="group absolute inset-y-0 z-20 flex touch-none cursor-ew-resize items-center justify-end" style="left: 100%; width: 24px; transform: translateX(-100%)">
+                <div class="relative h-full w-1 bg-[var(--color-emerald)] shadow-[0_0_0_1px_rgba(0,0,0,.6)]">
+                  <span class="absolute top-1/2 left-1/2 h-6 w-4 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald)] shadow-[0_0_0_2px_rgba(0,0,0,.5)]"></span>
+                </div>
+                <div id="pv-label-end" class="absolute top-2 left-1/2 -translate-x-1/2 font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-black/70 text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">0:00</div>
+              </div>
+
+              <!-- Playhead -->
+              <div id="pv-playhead" class="pointer-events-none absolute inset-y-0 z-10 w-px bg-white/80 -translate-x-1/2" style="left: 0%">
+                <span class="absolute -top-0.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-white shadow"></span>
+              </div>
+
+              <!-- Click overlay for seek -->
+              <div id="pv-click" class="absolute inset-0 z-0 cursor-pointer"></div>
             </div>
 
             <div class="space-y-5">
@@ -67,65 +97,7 @@ import AdSlot from '../AdSlot.astro';
                     <input id="trim-end" type="text" placeholder="0:00" class="mt-1 w-full px-2 py-2 border border-[var(--color-rule)] rounded-sm bg-[var(--color-cream)] font-mono text-sm focus:outline-none focus:border-[var(--color-emerald-dk)]" />
                   </div>
                 </div>
-                <p class="mt-2 text-[11px] font-mono text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">Use M:SS or H:MM:SS. Leave End blank for end of clip.</p>
-              </div>
-
-              <div>
-                <div class="kicker mb-3">Timeline</div>
-                <!-- Thumbnail-based trim timeline (Clippingham-style) -->
-                <div id="timeline-wrap" class="relative select-none rounded-sm overflow-hidden border border-[var(--color-rule)] bg-black/80" style="touch-action: pan-y;">
-                  <!-- Thumbnail strip -->
-                  <div id="thumbs" class="flex h-16 w-full">
-                    <!-- filled by JS -->
-                  </div>
-                  <!-- Loading state -->
-                  <div id="thumbs-loading" class="absolute inset-0 flex items-center justify-center bg-black/40 hidden">
-                    <span class="font-mono text-[10px] uppercase tracking-[0.14em] text-white/50">Building preview…</span>
-                  </div>
-                  <!-- Dim left of start -->
-                  <div id="dim-left" class="pointer-events-none absolute inset-y-0 left-0 bg-black/55" style="width: 0%"></div>
-                  <!-- Dim right of end -->
-                  <div id="dim-right" class="pointer-events-none absolute inset-y-0 right-0 bg-black/55" style="width: 0%"></div>
-                  <!-- Selection border -->
-                  <div id="sel-border" class="pointer-events-none absolute inset-y-0 border-y-2 border-[var(--color-emerald)]" style="left: 0%; width: 100%"></div>
-                  <!-- Playhead -->
-                  <div id="playhead" class="pointer-events-none absolute inset-y-0 z-20 w-px bg-white/90 -translate-x-1/2" style="left: 0%">
-                    <span class="absolute -top-0.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(255,255,255,.5)]"></span>
-                  </div>
-                  <!-- Start handle -->
-                  <div id="tl-handle-start" class="group absolute inset-y-0 z-10 flex touch-none cursor-ew-resize items-center justify-start" style="left: 0%; width: 22px">
-                    <div class="relative h-full w-1 bg-[var(--color-emerald-dk)] shadow-[0_0_0_1px_rgba(0,0,0,.5)] transition group-hover:bg-[var(--color-emerald)]">
-                      <span class="absolute top-1/2 left-1/2 h-5 w-3 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald-dk)] shadow-[0_0_0_1px_rgba(0,0,0,.4)] transition group-hover:bg-[var(--color-emerald)]"></span>
-                    </div>
-                    <!-- Hover bubble -->
-                    <div id="bubble-start" class="absolute -translate-x-1/2 transition-opacity duration-150 opacity-0 pointer-events-none" style="bottom: calc(100% + 6px); left: 0px;">
-                      <div class="w-28 overflow-hidden rounded-sm border border-[var(--color-rule)] bg-black shadow-xl">
-                        <div id="bubble-img-start" class="aspect-video w-full bg-black/50"></div>
-                        <div id="bubble-time-start" class="py-0.5 text-center font-mono text-[10px] tabular-nums text-white/80">0:00</div>
-                      </div>
-                    </div>
-                  </div>
-                  <!-- End handle -->
-                  <div id="tl-handle-end" class="group absolute inset-y-0 z-10 flex touch-none cursor-ew-resize items-center justify-end" style="left: 100%; width: 22px; transform: translateX(-100%)">
-                    <div class="relative h-full w-1 bg-[var(--color-emerald-dk)] shadow-[0_0_0_1px_rgba(0,0,0,.5)] transition group-hover:bg-[var(--color-emerald)]">
-                      <span class="absolute top-1/2 left-1/2 h-5 w-3 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--color-emerald-dk)] shadow-[0_0_0_1px_rgba(0,0,0,.4)] transition group-hover:bg-[var(--color-emerald)]"></span>
-                    </div>
-                    <!-- Hover bubble -->
-                    <div id="bubble-end" class="absolute -translate-x-1/2 transition-opacity duration-150 opacity-0 pointer-events-none" style="bottom: calc(100% + 6px); left: 100%;">
-                      <div class="w-28 overflow-hidden rounded-sm border border-[var(--color-rule)] bg-black shadow-xl">
-                        <div id="bubble-img-end" class="aspect-video w-full bg-black/50"></div>
-                        <div id="bubble-time-end" class="py-0.5 text-center font-mono text-[10px] tabular-nums text-white/80">0:00</div>
-                      </div>
-                    </div>
-                  </div>
-                  <!-- Click-to-seek overlay (avoids handle zones) -->
-                  <div id="tl-click-overlay" class="absolute inset-0 z-0 cursor-pointer"></div>
-                </div>
-                <div class="flex justify-between font-mono text-[10px] text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)] mt-1">
-                  <span id="timeline-min">0:00</span>
-                  <span id="timeline-max">0:00</span>
-                </div>
-                <p class="mt-2 text-[11px] font-mono text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">Drag the green edges to trim. Click the strip to seek. Dragging seeks the preview.</p>
+                <p class="mt-2 text-[11px] font-mono text-[color-mix(in_srgb,var(--color-ink)_55%,transparent)]">Use M:SS or H:MM:SS. Leave End blank for end of clip. Drag the green bars on the video to trim.</p>
               </div>
 
               <div>
@@ -380,10 +352,7 @@ import AdSlot from '../AdSlot.astro';
         chipDur.textContent = formatDuration(preview.duration);
         chipDur.hidden = false;
         tlDuration = preview.duration;
-        timelineMin.textContent = '0:00';
-        timelineMax.textContent = formatDuration(tlDuration);
-        updateTimelineVisuals();
-        generateThumbnails();
+        updateOverlay();
       }
       if (preview.videoWidth && preview.videoHeight) {
         chipDims.textContent = `${preview.videoWidth}x${preview.videoHeight}`;
@@ -403,9 +372,6 @@ import AdSlot from '../AdSlot.astro';
     previewUrl = null;
     currentFile = null;
     outputBlob = null;
-    thumbsGenerated = false;
-    thumbDataUrls = [];
-    thumbsEl.innerHTML = '';
     preview.removeAttribute('src');
     preview.load();
     panel.classList.add('hidden');
@@ -460,30 +426,19 @@ import AdSlot from '../AdSlot.astro';
   trimStartIn.addEventListener('input', refreshEstimateSoon);
   trimEndIn.addEventListener('input', refreshEstimateSoon);
 
-  // ── Timeline scrubber (Clippingham-style) ────────────────────────
-  const timelineWrap = document.getElementById('timeline-wrap') as HTMLDivElement;
-  const thumbsEl     = document.getElementById('thumbs') as HTMLDivElement;
-  const thumbsLoad   = document.getElementById('thumbs-loading') as HTMLDivElement;
-  const dimLeft      = document.getElementById('dim-left') as HTMLDivElement;
-  const dimRight     = document.getElementById('dim-right') as HTMLDivElement;
-  const selBorder    = document.getElementById('sel-border') as HTMLDivElement;
-  const playhead     = document.getElementById('playhead') as HTMLDivElement;
-  const handleStart  = document.getElementById('tl-handle-start') as HTMLDivElement;
-  const handleEnd    = document.getElementById('tl-handle-end') as HTMLDivElement;
-  const bubbleStart  = document.getElementById('bubble-start') as HTMLDivElement;
-  const bubbleEnd    = document.getElementById('bubble-end') as HTMLDivElement;
-  const bubbleImgStart = document.getElementById('bubble-img-start') as HTMLDivElement;
-  const bubbleImgEnd   = document.getElementById('bubble-img-end') as HTMLDivElement;
-  const bubbleTimeStart= document.getElementById('bubble-time-start') as HTMLDivElement;
-  const bubbleTimeEnd  = document.getElementById('bubble-time-end') as HTMLDivElement;
-  const tlClickOverlay = document.getElementById('tl-click-overlay') as HTMLDivElement;
-  const timelineMin    = document.getElementById('timeline-min') as HTMLSpanElement;
-  const timelineMax    = document.getElementById('timeline-max') as HTMLSpanElement;
+  // ── Preview-overlay trim handles ───────────────────────────
+  const previewWrap  = document.getElementById('preview-wrap') as HTMLDivElement;
+  const pvDimLeft    = document.getElementById('pv-dim-left') as HTMLDivElement;
+  const pvDimRight   = document.getElementById('pv-dim-right') as HTMLDivElement;
+  const pvHandleStart= document.getElementById('pv-handle-start') as HTMLDivElement;
+  const pvHandleEnd  = document.getElementById('pv-handle-end') as HTMLDivElement;
+  const pvLabelStart = document.getElementById('pv-label-start') as HTMLDivElement;
+  const pvLabelEnd   = document.getElementById('pv-label-end') as HTMLDivElement;
+  const pvPlayhead   = document.getElementById('pv-playhead') as HTMLDivElement;
+  const pvClick      = document.getElementById('pv-click') as HTMLDivElement;
 
   let tlDragging: 'start' | 'end' | null = null;
   let tlDuration = 0;
-  let thumbDataUrls: string[] = [];
-  let thumbsGenerated = false;
 
   function timeToPct(t: number): number {
     if (!Number.isFinite(tlDuration) || tlDuration <= 0) return 0;
@@ -496,12 +451,12 @@ import AdSlot from '../AdSlot.astro';
   }
 
   function getPctFromEvent(e: MouseEvent | TouchEvent): number {
-    const rect = timelineWrap.getBoundingClientRect();
+    const rect = previewWrap.getBoundingClientRect();
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     return Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
   }
 
-  function updateTimelineVisuals() {
+  function updateOverlay() {
     if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
     const trim = getTrimValues();
     if (!trim) return;
@@ -510,110 +465,19 @@ import AdSlot from '../AdSlot.astro';
     const startPct = timeToPct(start);
     const endPct = timeToPct(end);
 
-    handleStart.style.left = `${startPct}%`;
-    handleEnd.style.left = `${endPct}%`;
-    dimLeft.style.width = `${startPct}%`;
-    dimRight.style.width = `${100 - endPct}%`;
-    selBorder.style.left = `${startPct}%`;
-    selBorder.style.width = `${endPct - startPct}%`;
+    pvHandleStart.style.left = `${startPct}%`;
+    pvHandleEnd.style.left = `${endPct}%`;
+    pvDimLeft.style.width = `${startPct}%`;
+    pvDimRight.style.width = `${100 - endPct}%`;
 
-    bubbleTimeStart.textContent = formatDuration(start);
-    bubbleTimeEnd.textContent = formatDuration(end);
+    pvLabelStart.textContent = formatDuration(start);
+    pvLabelEnd.textContent = formatDuration(end);
   }
 
-  // Seek video to a time (best-effort, no awaiting)
   function seekPreview(t: number) {
     if (preview && Number.isFinite(t)) {
       try { preview.currentTime = Math.max(0, Math.min(tlDuration, t)); } catch { /* noop */ }
     }
-  }
-
-  // Generate thumbnail frames by sampling the video
-  async function generateThumbnails() {
-    if (thumbsGenerated || !previewUrl) return;
-    thumbsGenerated = true;
-    thumbsLoad.classList.remove('hidden');
-
-    const video = document.createElement('video');
-    video.muted = true;
-    video.preload = 'auto';
-    video.src = previewUrl;
-
-    try {
-      await new Promise<void>((resolve, reject) => {
-        video.onloadedmetadata = () => resolve();
-        video.onerror = () => reject(new Error('metadata'));
-        setTimeout(() => reject(new Error('timeout')), 5000);
-      });
-    } catch {
-      thumbsLoad.classList.add('hidden');
-      return;
-    }
-
-    const dur = video.duration;
-    if (!dur || !isFinite(dur) || dur <= 0) {
-      thumbsLoad.classList.add('hidden');
-      return;
-    }
-
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) { thumbsLoad.classList.add('hidden'); return; }
-
-    // Target ~12 thumbnails, 16:9 aspect, 120px wide each
-    const n = Math.min(16, Math.max(6, Math.round(timelineWrap.clientWidth / 90)));
-    const interval = dur / n;
-    const thumbW = 120;
-    const thumbH = 67; // 16:9
-    canvas.width = thumbW;
-    canvas.height = thumbH;
-
-    const urls: string[] = [];
-
-    function seekTo(t: number): Promise<void> {
-      return new Promise((resolve) => {
-        let done = false;
-        const finish = () => { if (!done) { done = true; video.removeEventListener('seeked', finish); resolve(); } };
-        video.addEventListener('seeked', finish);
-        setTimeout(finish, 1200);
-        try { video.currentTime = t; } catch { finish(); }
-      });
-    }
-
-    for (let i = 0; i < n; i++) {
-      const t = Math.min(dur - 0.05, (i + 0.5) * interval);
-      await seekTo(t);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, thumbW, thumbH);
-      const vw = video.videoWidth;
-      const vh = video.videoHeight;
-      if (vw && vh) {
-        const scale = Math.max(thumbW / vw, thumbH / vh);
-        const sw = thumbW / scale;
-        const sh = thumbH / scale;
-        const sx = (vw - sw) / 2;
-        const sy = (vh - sh) / 2;
-        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, thumbW, thumbH);
-      }
-      try {
-        urls.push(canvas.toDataURL('image/jpeg', 0.55));
-      } catch {
-        urls.push('');
-      }
-    }
-
-    thumbDataUrls = urls;
-    thumbsEl.innerHTML = '';
-    urls.forEach((url) => {
-      const div = document.createElement('div');
-      div.className = 'flex-1 border-r border-black/40 last:border-r-0 bg-black';
-      if (url) div.style.cssText = `background-image:url(${url});background-size:cover;background-position:center;`;
-      thumbsEl.appendChild(div);
-    });
-
-    video.removeAttribute('src');
-    video.load();
-    thumbsLoad.classList.add('hidden');
   }
 
   function onTlMove(e: MouseEvent | TouchEvent) {
@@ -630,7 +494,7 @@ import AdSlot from '../AdSlot.astro';
       const clamped = Math.max(time, startVal + 0.1);
       trimEndIn.value = formatDuration(Math.min(tlDuration, clamped));
     }
-    updateTimelineVisuals();
+    updateOverlay();
     seekPreview(pctToTime(getPctFromEvent(e)));
     refreshEstimateSoon();
   }
@@ -638,8 +502,8 @@ import AdSlot from '../AdSlot.astro';
   function onTlUp() {
     tlDragging = null;
     document.body.style.cursor = '';
-    bubbleStart.style.opacity = '0';
-    bubbleEnd.style.opacity = '0';
+    pvLabelStart.style.opacity = '';
+    pvLabelEnd.style.opacity = '';
     window.removeEventListener('mousemove', onTlMove);
     window.removeEventListener('mouseup', onTlUp);
     window.removeEventListener('touchmove', onTlMove);
@@ -650,8 +514,8 @@ import AdSlot from '../AdSlot.astro';
     e.preventDefault();
     e.stopPropagation();
     tlDragging = which;
-    const bubble = which === 'start' ? bubbleStart : bubbleEnd;
-    bubble.style.opacity = '1';
+    const label = which === 'start' ? pvLabelStart : pvLabelEnd;
+    label.style.opacity = '1';
     document.body.style.cursor = 'ew-resize';
     preview.pause();
     window.addEventListener('mousemove', onTlMove);
@@ -660,19 +524,13 @@ import AdSlot from '../AdSlot.astro';
     window.addEventListener('touchend', onTlUp);
   }
 
-  handleStart.addEventListener('mousedown', (e) => startDrag('start', e));
-  handleStart.addEventListener('touchstart', (e) => startDrag('start', e), { passive: false });
-  handleEnd.addEventListener('mousedown', (e) => startDrag('end', e));
-  handleEnd.addEventListener('touchstart', (e) => startDrag('end', e), { passive: false });
+  pvHandleStart.addEventListener('mousedown', (e) => startDrag('start', e));
+  pvHandleStart.addEventListener('touchstart', (e) => startDrag('start', e), { passive: false });
+  pvHandleEnd.addEventListener('mousedown', (e) => startDrag('end', e));
+  pvHandleEnd.addEventListener('touchstart', (e) => startDrag('end', e), { passive: false });
 
-  // Hover bubbles
-  handleStart.addEventListener('mouseenter', () => { if (!tlDragging) bubbleStart.style.opacity = '1'; });
-  handleStart.addEventListener('mouseleave', () => { if (!tlDragging) bubbleStart.style.opacity = '0'; });
-  handleEnd.addEventListener('mouseenter', () => { if (!tlDragging) bubbleEnd.style.opacity = '1'; });
-  handleEnd.addEventListener('mouseleave', () => { if (!tlDragging) bubbleEnd.style.opacity = '0'; });
-
-  // Click on overlay to seek
-  tlClickOverlay.addEventListener('click', (e) => {
+  // Click on video to seek / snap nearest handle
+  pvClick.addEventListener('click', (e) => {
     if (tlDragging) return;
     if (!Number.isFinite(tlDuration) || tlDuration <= 0) return;
     const pct = getPctFromEvent(e);
@@ -688,7 +546,7 @@ import AdSlot from '../AdSlot.astro';
       const startVal = trim.start;
       trimEndIn.value = formatDuration(Math.max(time, startVal + 0.1));
     }
-    updateTimelineVisuals();
+    updateOverlay();
     seekPreview(pctToTime(getPctFromEvent(e)));
     refreshEstimateSoon();
   });
@@ -696,13 +554,9 @@ import AdSlot from '../AdSlot.astro';
   // Playhead tracking
   preview.addEventListener('timeupdate', () => {
     if (Number.isFinite(preview.currentTime) && tlDuration > 0) {
-      playhead.style.left = `${timeToPct(preview.currentTime)}%`;
+      pvPlayhead.style.left = `${timeToPct(preview.currentTime)}%`;
     }
   });
-
-  // Hook into setFile to populate timeline + generate thumbs
-  const origSetFile = setFile;
-  (window as any).__setFile = origSetFile;
 
   dropzone.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id === 'browse') return;
